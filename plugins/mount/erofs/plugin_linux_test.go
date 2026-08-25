@@ -149,22 +149,25 @@ func TestMountOptionsPageSizeLimit(t *testing.T) {
 		mount.DetachLoopDevice(loopDev)
 	}()
 
-	// Build mount options that exceed PAGE_SIZE (4096 bytes)
+	// Build mount options whose non-flag data exceeds the kernel's PAGE_SIZE
+	// limit. PAGE_SIZE is 4096 on most architectures but 65536 on ppc64le.
+	// parseMountOptions strips "ro" into MS_RDONLY, so the data string passed
+	// to the kernel contains only the "device=..." entries. Mirror the exact
+	// check in mount_linux.go (len(dataInStr) > pagesize) by tracking the
+	// joined device options directly.
+	pageSize := os.Getpagesize()
+
 	options := []string{"ro"}
-	var optionsBuilder strings.Builder
-	optionsBuilder.WriteString("ro")
-
-	for range 100 {
-		fakeDevice := filepath.Join(tempDir, strings.Repeat("x", 50), "fake_device_"+strings.Repeat("0", 10))
-		opt := "device=" + fakeDevice
-		options = append(options, opt)
-		optionsBuilder.WriteString(",")
-		optionsBuilder.WriteString(opt)
-	}
-
-	optionsLen := optionsBuilder.Len()
-	if optionsLen <= 4096 {
-		t.Fatalf("Test setup error: options string (%d bytes) should exceed PAGE_SIZE (4096)", optionsLen)
+	fakeDevice := filepath.Join(tempDir, strings.Repeat("x", 50), "fake_device_"+strings.Repeat("0", 10))
+	deviceOpt := "device=" + fakeDevice
+	var dataStr string
+	for len(dataStr) <= pageSize {
+		options = append(options, deviceOpt)
+		if dataStr == "" {
+			dataStr = deviceOpt
+		} else {
+			dataStr += "," + deviceOpt
+		}
 	}
 
 	mountPoint := filepath.Join(tempDir, "mnt")
